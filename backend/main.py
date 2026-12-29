@@ -1,6 +1,7 @@
 
 from pathlib import Path
 import io
+import os
 
 import torch
 import torch.nn as nn
@@ -10,6 +11,8 @@ from PIL import Image, UnidentifiedImageError
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
+from huggingface_hub import hf_hub_download
+
 
 # ============================================================
 # 1. CONFIGURATION
@@ -17,10 +20,16 @@ from fastapi.middleware.cors import CORSMiddleware
 
 BASE_DIR = Path(__file__).resolve().parent
 
-MODEL_PATH = (
-    BASE_DIR / "models" /
-    "single_image_cnn_attention_lstm_best.pth"
+MODEL_FILENAME = "single_image_cnn_attention_lstm_best.pth"
+
+# Hugging Face Model Repository
+HF_REPO_ID = os.getenv(
+    "HF_REPO_ID",
+    "Mariaelmrabet/geovision-single-image"
 )
+
+# Local checkpoint path
+MODEL_PATH = BASE_DIR / "models" / MODEL_FILENAME
 
 DEVICE = torch.device(
     "cuda" if torch.cuda.is_available() else "cpu"
@@ -32,7 +41,7 @@ MAX_IMAGE_SIZE = 10 * 1024 * 1024
 app = FastAPI(
     title="GeoVision API",
     description="Single-Image CNN-Attention-LSTM Geolocation",
-    version="2.1"
+    version="2.2"
 )
 
 
@@ -171,7 +180,40 @@ load_error = None
 
 
 # ============================================================
-# 8. LOAD TRAINED MODEL
+# 8. GET MODEL CHECKPOINT
+# ============================================================
+
+def get_checkpoint_path():
+
+    # First: check local checkpoint
+    if MODEL_PATH.exists():
+
+        print("Local checkpoint found.")
+        print("Using:", MODEL_PATH)
+
+        return MODEL_PATH
+
+    # Otherwise: download from Hugging Face
+    print("Local checkpoint not found.")
+    print("Downloading model from Hugging Face...")
+    print("Repository:", HF_REPO_ID)
+
+    downloaded_path = hf_hub_download(
+        repo_id=HF_REPO_ID,
+        filename=MODEL_FILENAME,
+        repo_type="model"
+    )
+
+    checkpoint_path = Path(downloaded_path)
+
+    print("Model downloaded successfully.")
+    print("Checkpoint:", checkpoint_path)
+
+    return checkpoint_path
+
+
+# ============================================================
+# 9. LOAD TRAINED MODEL
 # ============================================================
 
 def load_model():
@@ -180,19 +222,18 @@ def load_model():
 
     try:
 
-        if not MODEL_PATH.exists():
-            raise FileNotFoundError(
-                f"Checkpoint not found: {MODEL_PATH}"
-            )
+        checkpoint_path = get_checkpoint_path()
 
         checkpoint = torch.load(
-            MODEL_PATH,
+            checkpoint_path,
             map_location="cpu",
             weights_only=False
         )
 
         if checkpoint.get("image_size") != IMAGE_SIZE:
-            raise ValueError("Checkpoint image size mismatch.")
+            raise ValueError(
+                "Checkpoint image size mismatch."
+            )
 
         model_instance = SingleImageCNNAttentionLSTM()
 
@@ -215,7 +256,9 @@ def load_model():
         )
 
         if torch.any(gps_std_tensor <= 0):
-            raise ValueError("Invalid GPS standard deviation.")
+            raise ValueError(
+                "Invalid GPS standard deviation."
+            )
 
         model = model_instance
         gps_mean = gps_mean_tensor.to(DEVICE)
@@ -242,11 +285,12 @@ def load_model():
         print("\nMODEL LOADING ERROR:", load_error)
 
 
+# Load model when API starts
 load_model()
 
 
 # ============================================================
-# 9. HEALTH CHECK
+# 10. HEALTH CHECK
 # ============================================================
 
 @app.get("/api/health")
@@ -264,7 +308,7 @@ def health():
 
 
 # ============================================================
-# 10. GPS PREDICTION
+# 11. GPS PREDICTION
 # ============================================================
 
 @app.post("/api/predict")
@@ -329,7 +373,9 @@ async def predict(image: UploadFile = File(...)):
             -90 <= latitude <= 90
             and -180 <= longitude <= 180
         ):
-            raise ValueError("Invalid predicted GPS coordinates.")
+            raise ValueError(
+                "Invalid predicted GPS coordinates."
+            )
 
         attention_grid = (
             attention.reshape(7, 7).cpu().tolist()
@@ -363,7 +409,7 @@ async def predict(image: UploadFile = File(...)):
 
 
 # ============================================================
-# 11. ROOT ENDPOINT
+# 12. ROOT ENDPOINT
 # ============================================================
 
 @app.get("/")
