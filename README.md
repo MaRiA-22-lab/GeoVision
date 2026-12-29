@@ -272,3 +272,14 @@ The final application provides an accessible interface for predicting and visual
 <p align="center">
   <strong>Developed as part of the Master's program in Artificial Intelligence and Optimal Decision Systems (IASDO).</strong>
 </p>
+
+## 🎓 Project Presentation
+
+Explore the complete interactive presentation of GeoVision:
+
+<p align="center">
+  <a href="https://eclectic-panda-726461.netlify.app/">
+    <strong>View the Interactive Presentation</strong>
+  </a>
+</p>
+
