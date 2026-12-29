@@ -1,4 +1,7 @@
+
 import React, { useEffect, useRef, useState } from "react";
+
+import { Client, handle_file } from "@gradio/client";
 
 import {
   MapContainer,
@@ -23,12 +26,11 @@ import {
 } from "lucide-react";
 
 // ============================================================
-// 1. API CONFIGURATION
+// 1. HUGGING FACE CONFIGURATION
 // ============================================================
 
-const API = (
-  import.meta.env.VITE_API_URL || "http://127.0.0.1:8765"
-).replace(/\/+$/, "");
+const SPACE_ID = "Mariaelmrabet/geovision-backend";
+const API_ENDPOINT = "/predict_location";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
@@ -44,49 +46,38 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const [apiStatus, setApiStatus] = useState("Checking API...");
+  const [apiStatus, setApiStatus] = useState(
+    "Connecting to Hugging Face..."
+  );
+
   const [isDragging, setIsDragging] = useState(false);
   const [checkingAPI, setCheckingAPI] = useState(false);
 
   const fileInputRef = useRef(null);
+  const clientRef = useRef(null);
 
   // ==========================================================
-  // 3. CHECK BACKEND STATUS
+  // 3. CONNECT TO HUGGING FACE SPACE
   // ==========================================================
 
   async function checkAPI() {
+    if (checkingAPI) return;
+
     setCheckingAPI(true);
 
     try {
-      const controller = new AbortController();
-
-      const timeout = setTimeout(() => {
-        controller.abort();
-      }, 8000);
-
-      const response = await fetch(`${API}/api/health`, {
-        method: "GET",
-        signal: controller.signal
-      });
-
-      clearTimeout(timeout);
-
-      if (!response.ok) {
-        throw new Error("Backend unavailable");
+      if (!clientRef.current) {
+        clientRef.current = await Client.connect(SPACE_ID);
       }
 
-      const data = await response.json();
-
-      if (data.model_loaded) {
-        setApiStatus(
-          `Model ready · ${data.device || "available"}`
-        );
-      } else {
-        setApiStatus("Model unavailable");
-      }
+      setApiStatus("Connected · Hugging Face Space");
 
     } catch (err) {
-      setApiStatus("API offline — start the backend");
+      console.error("Hugging Face connection error:", err);
+
+      clientRef.current = null;
+
+      setApiStatus("Space unavailable · Try again");
     } finally {
       setCheckingAPI(false);
     }
@@ -94,12 +85,6 @@ export default function App() {
 
   useEffect(() => {
     checkAPI();
-
-    const interval = setInterval(() => {
-      checkAPI();
-    }, 15000);
-
-    return () => clearInterval(interval);
   }, []);
 
   // ==========================================================
@@ -124,7 +109,6 @@ export default function App() {
     setError("");
     setResult(null);
 
-    // Check image type
     const allowedTypes = [
       "image/jpeg",
       "image/png",
@@ -139,7 +123,6 @@ export default function App() {
       return;
     }
 
-    // Check file size
     if (selectedFile.size > MAX_FILE_SIZE) {
       setError(
         "The image is too large. Please choose an image under 10 MB."
@@ -153,7 +136,6 @@ export default function App() {
     const imageURL = URL.createObjectURL(selectedFile);
     setPreview(imageURL);
 
-    // Reset previous result
     setResult(null);
   }
 
@@ -173,7 +155,7 @@ export default function App() {
   }
 
   // ==========================================================
-  // 7. PREDICTION
+  // 7. PREDICTION USING GRADIO API
   // ==========================================================
 
   async function predict() {
@@ -183,40 +165,54 @@ export default function App() {
     setError("");
     setResult(null);
 
-    const formData = new FormData();
-
-    // IMPORTANT:
-    // The field name must match the FastAPI parameter.
-    formData.append("image", file);
-
     try {
-      const response = await fetch(`${API}/api/predict`, {
-        method: "POST",
-        body: formData
-      });
+      // Connect to Hugging Face if not already connected
+      if (!clientRef.current) {
+        setApiStatus("Connecting to Hugging Face...");
 
-      let data;
+        clientRef.current = await Client.connect(SPACE_ID);
+      }
 
-      try {
-        data = await response.json();
-      } catch {
+      setApiStatus("Connected · Sending image...");
+
+      // Convert the uploaded image into a Gradio file input
+      const imageInput = handle_file(file);
+
+      // Call the Gradio prediction endpoint
+      const response = await clientRef.current.predict(
+        API_ENDPOINT,
+        [imageInput]
+      );
+
+      console.log("Gradio response:", response);
+
+      // Gradio returns two outputs:
+      // 1. Prediction Markdown
+      // 2. Google Maps HTML
+
+      const predictionText = response?.data?.[0];
+
+      if (typeof predictionText !== "string") {
         throw new Error(
-          "The backend returned an invalid response."
+          "The Hugging Face API returned an unexpected response."
         );
       }
 
-      if (!response.ok) {
+      // Extract latitude and longitude from the Markdown output
+      const coordinates = predictionText.match(
+        /-?\d+(?:\.\d+)?/g
+      );
+
+      if (!coordinates || coordinates.length < 2) {
         throw new Error(
-          typeof data.detail === "string"
-            ? data.detail
-            : "Prediction failed. Please try again."
+          "Could not extract GPS coordinates from the prediction."
         );
       }
+
+      const latitude = Number(coordinates[0]);
+      const longitude = Number(coordinates[1]);
 
       // Validate GPS coordinates
-      const latitude = Number(data.latitude);
-      const longitude = Number(data.longitude);
-
       if (
         !Number.isFinite(latitude) ||
         !Number.isFinite(longitude) ||
@@ -232,24 +228,35 @@ export default function App() {
 
       // Save prediction
       setResult({
-        ...data,
         latitude,
-        longitude
+        longitude,
+        device: "ZeroGPU (CUDA)",
+        model: "Single-Image CNN-Attention-LSTM"
       });
+
+      setApiStatus("Connected · Model ready");
 
     } catch (err) {
       console.error("Prediction error:", err);
 
+      const message = err?.message || "";
+
       if (
-        err.name === "TypeError" ||
-        err.message?.includes("Failed to fetch")
+        message.toLowerCase().includes("fetch") ||
+        message.toLowerCase().includes("network") ||
+        message.toLowerCase().includes("connect")
       ) {
+        clientRef.current = null;
+
+        setApiStatus("Connection problem");
+
         setError(
-          `Cannot connect to the backend. Make sure FastAPI is running at ${API}`
+          "Cannot connect to Hugging Face. Please check your internet connection and try again."
         );
+
       } else {
         setError(
-          err.message || "Could not complete the prediction."
+          message || "Could not complete the prediction."
         );
       }
 
@@ -297,7 +304,7 @@ export default function App() {
   // 10. STATUS
   // ==========================================================
 
-  const apiOnline = apiStatus.toLowerCase().includes("ready");
+  const apiOnline = apiStatus.toLowerCase().includes("connected");
 
   const predictedPosition = result
     ? [result.latitude, result.longitude]
@@ -656,6 +663,7 @@ export default function App() {
                   </span>
 
                 </div>
+
               </>
 
             ) : (
