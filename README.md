@@ -283,3 +283,15 @@ Explore the complete interactive presentation of GeoVision:
   </a>
 </p>
 
+## 🎓 Project Presentation
+
+<p align="center">
+  <a href="https://eclectic-panda-726461.netlify.app/">
+    <img src="presentation.jpg" alt="GeoVision Master Presentation" width="850">
+  </a>
+</p>
+
+<p align="center">
+  <em>Click on the image to explore the full interactive presentation.</em>
+</p>
+
