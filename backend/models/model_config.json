@@ -1,0 +1,19 @@
+{
+    "image_size": 224,
+    "gps_mean": [
+        40.44001651721897,
+        -79.99813300324885
+    ],
+    "gps_std": [
+        0.003057802746831941,
+        0.005321858409180401
+    ],
+    "architecture": "ResNet50 + Spatial Attention + LSTM",
+    "input_type": "Single RGB Image",
+    "output": [
+        "latitude",
+        "longitude"
+    ],
+    "best_epoch": 10,
+    "best_validation_loss": 0.11025516651006359
+}
