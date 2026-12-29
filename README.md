@@ -162,7 +162,7 @@ GeoVision includes a web interface that connects the trained Deep Learning model
 
 The following screenshot shows the GeoVision application after uploading an image and generating a geographical location prediction.
 
-![GeoVision Application Demo](screenshots/geovision-demo.png)
+![GeoVision Application Demo](geovision-demo.jpg)
 
 **Live Demo:** https://geovision-gps.netlify.app
 
